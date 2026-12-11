@@ -1,0 +1,17 @@
+# Build output
+build/
+out/
+*.o
+*.obj
+*.exe
+honeypot-cpp
+
+# Runtime data: logs, cache, exported datasets
+data/
+exports/
+logs/
+
+# Editor / OS noise
+.vscode/
+.idea/
+.DS_Store
