@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>sentinel · honeypot monitor</title>
+<style>
+  :root{
+    --bg:#080b0e; --panel:#0d1218; --line:#1d2833; --line2:#263441;
+    --txt:#c7d4e0; --dim:#6f8194; --dimmer:#4a5a6b;
+    --green:#39d98a; --amber:#f2b134; --red:#ff5c6c; --blue:#4aa8ff; --violet:#a98bff; --teal:#4fd1c5;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font-family:var(--mono);font-size:13px}
+  body{min-height:100vh;background-image:radial-gradient(1200px 600px at 15% -10%,rgba(79,209,197,.07),transparent 60%),linear-gradient(rgba(255,255,255,.012) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.012) 1px,transparent 1px);background-size:auto,32px 32px,32px 32px}
+  a{color:var(--blue);text-decoration:none}
+  .wrap{max-width:1400px;margin:0 auto;padding:0 18px 40px}
+
+  header{border-bottom:1px solid var(--line);background:rgba(8,11,14,.92);backdrop-filter:blur(6px);position:sticky;top:0;z-index:20}
+  .bar{max-width:1400px;margin:0 auto;padding:12px 18px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+  .brand{display:flex;align-items:baseline;gap:10px}
+  .brand b{font-size:15px;letter-spacing:.14em;color:#eaf2f9}
+  .brand span{color:var(--dimmer);font-size:11px;letter-spacing:.08em}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);display:inline-block}
+  .grow{flex:1}
+  .live{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.14em;color:var(--dim);text-transform:uppercase}
+  .live .dot{animation:pulse 1.8s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  #modeBadge{display:flex;align-items:center;gap:9px;border:1px solid var(--line2);background:var(--panel);border-radius:6px;padding:7px 11px;font-size:11.5px;line-height:1.35}
+  #modeBadge .en{letter-spacing:.06em;text-transform:uppercase}
+  #modeBadge .ar{font-size:12px;color:var(--dim)}
+  #modeBadge.demo{border-color:#3a2a12;background:#150f06}
+  #modeBadge.demo .dot{background:var(--amber);box-shadow:0 0 10px var(--amber);animation:none}
+  #modeBadge.demo .en{color:var(--amber)}
+  #modeBadge.real{border-color:#123a26;background:#07130d}
+  #modeBadge.real .en{color:var(--green)}
+
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px}
+  .panel h2{margin:0;padding:10px 14px;border-bottom:1px solid var(--line);font-size:11px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase;display:flex;justify-content:space-between;align-items:center;font-weight:600}
+  .panel h2 em{font-style:normal;color:var(--dimmer);letter-spacing:.06em}
+  .body{padding:14px}
+
+  /* stats */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:18px}
+  @media(max-width:900px){.stats{grid-template-columns:repeat(2,1fr)}}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+  .stat .k{font-size:10px;letter-spacing:.16em;color:var(--dim);text-transform:uppercase}
+  .stat .v{font-size:25px;color:#eaf2f9;margin-top:6px;letter-spacing:.02em}
+  .stat .s{font-size:11px;color:var(--dimmer);margin-top:3px}
+
+  /* services */
+  .svc{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:12px}
+  @media(max-width:900px){.svc{grid-template-columns:repeat(2,1fr)}}
+  .svc .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:11px 13px;position:relative;overflow:hidden}
+  .svc .card::after{content:'';position:absolute;left:0;top:0;bottom:0;width:2px;background:var(--c)}
+  .svc .name{display:flex;justify-content:space-between;font-size:11.5px;letter-spacing:.1em;color:var(--c);text-transform:uppercase}
+  .svc .port{color:var(--dimmer);font-size:11px;letter-spacing:0}
+  .svc .count{font-size:21px;color:#eaf2f9;margin-top:5px}
+  .svc .sub{font-size:10.5px;color:var(--dimmer)}
+  .spark{display:block;width:100%;height:26px;margin-top:6px}
+
+  .grid{display:grid;grid-template-columns:1fr 320px;gap:16px;margin-top:16px}
+  @media(max-width:1080px){.grid{grid-template-columns:1fr}}
+
+  /* chart */
+  #chart{display:block;width:100%;height:150px}
+  .chartlegend{display:flex;gap:16px;flex-wrap:wrap;padding:0 14px 12px;font-size:11px;color:var(--dim)}
+  .chartlegend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px}
+
+  /* feed */
+  .tablewrap{max-height:460px;overflow:auto}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  thead th{position:sticky;top:0;background:#0b1015;text-align:left;padding:8px 10px;font-size:10.5px;letter-spacing:.13em;color:var(--dim);text-transform:uppercase;border-bottom:1px solid var(--line2);font-weight:600;white-space:nowrap}
+  tbody td{padding:6px 10px;border-bottom:1px solid #121a22;white-space:nowrap}
+  tbody tr:hover{background:#0f161d}
+  tbody tr.fresh{animation:flash .55s ease-out}
+  @keyframes flash{from{background:#0f2a24}to{background:transparent}}
+  .svcpill{font-size:10.5px;letter-spacing:.08em;padding:1px 6px;border-radius:3px;border:1px solid;text-transform:uppercase}
+  .s-ssh{color:#9ad8ff;border-color:#1b4460;background:#08161f}
+  .s-http{color:#8fe3c8;border-color:#1c4f43;background:#081713}
+  .s-mysql{color:#ffcf8a;border-color:#5c3d13;background:#1c1408}
+  .s-redis{color:#ff9aa5;border-color:#5a2029;background:#1d0d11}
+  .cat{font-size:10.5px;letter-spacing:.05em;color:#9fb3c6}
+  .cat.hot{color:#ffb3ba}
+  .path{color:#8fa3b6;max-width:300px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:bottom}
+  .rl{font-size:10px;color:var(--amber);border:1px solid #4a3512;border-radius:3px;padding:0 4px;margin-left:6px}
+  .empty{padding:26px 14px;color:var(--dimmer);text-align:center;font-size:12px}
+
+  .kv{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:11.5px}
+  .kv dt{color:var(--dim)} .kv dd{margin:0;text-align:right;color:var(--txt)}
+  .legend{display:flex;flex-direction:column;gap:5px;font-size:11.5px;color:var(--dim)}
+  .legend div{display:flex;justify-content:space-between;gap:10px}
+  .legend b{font-weight:400;color:#9fb3c6}
+  .note{color:var(--dimmer);font-size:11px;line-height:1.6;padding:10px 14px;border-top:1px solid var(--line);background:#080c10}
+  .note b{color:var(--amber);font-weight:600}
+  footer{margin-top:22px;color:var(--dimmer);font-size:11px;line-height:1.7;border-top:1px solid var(--line);padding-top:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand"><b>SENTINEL</b><span>/ honeypot sensor monitor</span></div>
+    <div class="live"><span class="dot"></span><span id="liveState">listening</span></div>
+    <div class="grow"></div>
+    <div id="modeBadge" class="demo">
+      <span class="dot"></span>
+      <span><span class="en">demo mode</span> · <span class="ar" dir="rtl">وضع عرض</span></span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="stats">
+    <div class="stat"><div class="k">captured events</div><div class="v" id="st-total">0</div><div class="s" id="st-total-sub">since page load</div></div>
+    <div class="stat"><div class="k">unique sources</div><div class="v" id="st-ips">0</div><div class="s">distinct ip addresses</div></div>
+    <div class="stat"><div class="k">rate limited</div><div class="v" id="st-rl">0</div><div class="s">over 30 conn/min per ip</div></div>
+    <div class="stat"><div class="k">event rate</div><div class="v" id="st-rate">0.0<span style="font-size:13px;color:#6f8194">/min</span></div><div class="s" id="st-rate-sub">last 60s</div></div>
+  </div>
+
+  <div class="svc" id="svc"></div>
+
+  <div class="grid">
+    <div>
+      <div class="panel">
+        <h2>captured hits <em id="feedCount">0 events</em></h2>
+        <div class="tablewrap">
+          <table>
+            <thead><tr>
+              <th style="width:88px">time</th><th style="width:120px">ip</th><th style="width:58px">port</th>
+              <th style="width:74px">service</th><th>path / payload</th><th style="width:150px">category</th>
+            </tr></thead>
+            <tbody id="feed"><tr><td colspan="6" class="empty">waiting for the first hit</td></tr></tbody>
+          </table>
+        </div>
+        <div class="note" id="note">
+          <b>Simulated.</b> Events are generated in the browser from the classifier and decoy paths in the sensor source; nothing is captured.
+          Demo addresses come from the reserved documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24).
+          Real logs are <code>data/logs/events-YYYY-MM-DD.jsonl</code>.
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:16px">
+        <h2>events per 5s <em>stacked by service</em></h2>
+        <canvas id="chart"></canvas>
+        <div class="chartlegend">
+          <span><i style="background:#9ad8ff"></i>ssh</span>
+          <span><i style="background:#8fe3c8"></i>http</span>
+          <span><i style="background:#ffcf8a"></i>mysql</span>
+          <span><i style="background:#ff9aa5"></i>redis</span>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h2>listeners</h2>
+        <div class="body">
+          <dl class="kv">
+            <dt>ssh</dt><dd id="k-ssh">2222</dd>
+            <dt>http</dt><dd id="k-http">8080</dd>
+            <dt>mysql</dt><dd id="k-mysql">3306</dd>
+            <dt>redis</dt><dd id="k-redis">6379</dd>
+            <dt>bind</dt><dd>0.0.0.0</dd>
+            <dt>mode</dt><dd>fixed content only</dd>
+          </dl>
+          <div style="color:var(--dimmer);font-size:11px;line-height:1.6;margin-top:10px">
+            ports come from <code>[ports]</code> in config.ini; 0 disables a listener. The container build maps 22 / 80 / 3306 / 6379.
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:16px">
+        <h2>limits &amp; knobs</h2>
+        <div class="body">
+          <dl class="kv">
+            <dt>slow_mode</dt><dd>true · 200-1200ms</dd>
+            <dt>max_bytes_per_conn</dt><dd>65536</dd>
+            <dt>idle_timeout_sec</dt><dd>30</dd>
+            <dt>conn/ip/min</dt><dd>30</dd>
+            <dt>concurrent/ip</dt><dd>4</dd>
+            <dt>max_handlers</dt><dd>64</dd>
+            <dt>uploader</dt><dd>30s · batch 100</dd>
+            <dt>kev feed</dt><dd>24h · max 200</dd>
+            <dt>enrichment</dt><dd>ip-api · 1500ms</dd>
+          </dl>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:16px">
+        <h2>classifier</h2>
+        <div class="body">
+          <div class="legend" id="legend"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    Nothing received by the sensor is ever executed. Run it only on infrastructure you own or are authorised to operate.
+    &nbsp;·&nbsp; source: <a href="https://github.com/abrahymbarmak129-del/sentinel-honeypot" target="_blank" rel="noopener">sentinel-honeypot</a>
+  </footer>
+</div>
+
+<script>
+/* ------------------------------------------------------------------ *
+ * Mirrors the sensor: Event struct fields from src/common.hpp, the
+ * built in classifier from src/logger.cpp, the decoy paths from
+ * src/service_http.cpp, ports from config.example.ini.
+ * ------------------------------------------------------------------ */
+const SERVICES = [
+  {id:'ssh',   port:2222, color:'#9ad8ff'},
+  {id:'http',  port:8080, color:'#8fe3c8'},
+  {id:'mysql', port:3306, color:'#ffcf8a'},
+  {id:'redis', port:6379, color:'#ff9aa5'}
+];
+const SERVICE_COLOR = Object.fromEntries(SERVICES.map(s=>[s.id,s.color]));
+
+const CATEGORIES = [
+  ['sensitive_file','/.env, /.git/config, backups'],
+  ['source_disclosure','.git/HEAD, .DS_Store, server-status'],
+  ['admin_panel_probe','/admin/, /phpmyadmin/, /wp-login.php'],
+  ['cms_probe','wp paths, composer.lock'],
+  ['path_traversal','../ sequences'],
+  ['sql_injection','union / quote payloads'],
+  ['xss_attempt','script and svg payloads'],
+  ['command_injection','; id, $(id), backticks'],
+  ['scanner','mass scanners, nmap'],
+  ['credential_attempt','AUTH, login pairs'],
+  ['sql_command','COM_QUERY text'],
+  ['protocol_command','PING, INFO, version'],
+  ['rate_limited','over the per ip budget'],
+  ['unknown','no rule matched']
+];
+
+/* decoy paths the http listener answers, from the README decoy table */
+const HTTP_PATHS = [
+  '/.env','/.git/config','/etc/passwd','/phpmyadmin/','/wp-login.php','/admin',
+  '/api/v1/users','/robots.txt','/server-status','/.git/HEAD','/backup.zip',
+  '/wp-config.php.bak','/.env.bak','/actuator/env','/Dockerfile'
+];
+const USER_AGENTS = ['nmap','masscan','zgrab/0.x','Mozilla/5.0 zgrab','curl/7.68.0','python-requests/2.28','Go-http-client/1.1','libredtail','Mozilla/5.0 (compatible; CensysInspect/1.1)'];
+
+const $ = s => document.querySelector(s);
+const feedEl = $('#feed');
+
+/* ---------- mode detection ---------- */
+const BRIDGE_CANDIDATES = [
+  'http://127.0.0.1:8080/api/health',
+  'http://localhost:8080/api/health'
+];
+let MODE='demo', BRIDGE=null, stream=null;
+
+function setMode(mode, bridge){
+  MODE = mode; BRIDGE = bridge||null;
+  const b = $('#modeBadge');
+  b.className = mode;
+  b.querySelector('.en').textContent = mode==='real' ? 'real mode · localhost' : 'demo mode';
+  b.querySelector('.ar').textContent = mode==='real' ? 'وضع حقيقي' : 'وضع عرض';
+  $('#liveState').textContent = mode==='real' ? 'streaming from sensor' : 'simulated feed';
+  $('#note').innerHTML = mode==='real'
+    ? `<b>Real mode.</b> Streaming captured events from the sensor at <code>${bridge}</code>.`
+    : `<b>Simulated.</b> Events are generated in the browser from the classifier and decoy paths in the sensor source; nothing is captured. Demo addresses come from the reserved documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24). Real logs are <code>data/logs/events-YYYY-MM-DD.jsonl</code>.`;
+}
+
+async function detect(){
+  for(const url of BRIDGE_CANDIDATES){
+    try{
+      const ac = new AbortController();
+      const t = setTimeout(()=>ac.abort(), 1400);
+      const r = await fetch(url, {signal:ac.signal, mode:'cors', cache:'no-store'});
+      clearTimeout(t);
+      if(r.ok){
+        const base = url.replace(/\/api\/health$/,'').replace(/\/health$/,'');
+        setMode('real', base);
+        try{
+          stream = new EventSource(base + '/api/events');
+          stream.onmessage = e => { try{ addEvent(JSON.parse(e.data), true); }catch(_){} };
+          stream.onerror = () => { if(stream){ stream.close(); stream=null; } setMode('demo'); startDemo(); };
+        }catch(_){ setMode('demo'); }
+        return;
+      }
+    }catch(e){ /* not reachable: demo */ }
+  }
+  setMode('demo');
+}
+
+/* ---------- counters ---------- */
+const counts = {total:0, rl:0, byService:{ssh:0,http:0,mysql:0,redis:0}, ips:new Set(), buckets:[]};
+const BUCKET_MS = 5000, BUCKET_KEEP = 36; // 3 minutes
+
+function svcCards(){
+  $('#svc').innerHTML = SERVICES.map(s=>`
+    <div class="card" style="--c:${s.color}">
+      <div class="name"><span>${s.id}</span><span class="port">:${s.port}</span></div>
+      <div class="count" id="c-${s.id}">0</div>
+      <div class="sub" id="sub-${s.id}">no hits</div>
+      <svg class="spark" id="spark-${s.id}" viewBox="0 0 100 26" preserveAspectRatio="none"></svg>
+    </div>`).join('');
+}
+svcCards();
+
+$('#legend').innerHTML = CATEGORIES.map(([c,d])=>
+  `<div><b>${c}</b><span style="color:#4a5a6b">${d}</span></div>`).join('');
+
+/* ---------- generation ---------- */
+function pick(a){ return a[Math.floor(Math.random()*a.length)]; }
+function pad(n){ return String(n).padStart(2,'0'); }
+function tsNow(){
+  const d = new Date();
+  return pad(d.getUTCHours())+':'+pad(d.getUTCMinutes())+':'+pad(d.getUTCSeconds());
+}
+function demoIp(){
+  const blocks = ['192.0.2.','198.51.100.','203.0.113.'];
+  return pick(blocks) + (1 + Math.floor(Math.random()*253));
+}
+
+function makeEvent(){
+  const r = Math.random();
+  let service, path, category, port, text;
+  if(r < 0.44){ // http
+    service = 'http'; port = 8080;
+    const p = pick(HTTP_PATHS);
+    path = p + ' · ' + pick(USER_AGENTS);
+    category = /\.env|\.git|backup|wp-config|Dockerfile/.test(p) ? 'sensitive_file'
+             : /phpmyadmin|admin|wp-login/.test(p) ? 'admin_panel_probe'
+             : /server-status|DS_Store/.test(p) ? 'source_disclosure'
+             : /actuator/.test(p) ? 'source_disclosure' : 'scanner';
+    text = 'GET ' + p + ' HTTP/1.1';
+  } else if(r < 0.68){ // ssh
+    service = 'ssh'; port = 2222;
+    path = pick(['SSH-2.0-Go','SSH-2.0-libssh2_1.10.0','SSH-2.0-paramiko_2.9.2','SSH-2.0-nmap','SSH-2.0-PuTTY_Release_0.74']);
+    category = Math.random() < 0.45 ? 'credential_attempt' : 'scanner';
+    text = path;
+  } else if(r < 0.86){ // mysql
+    service = 'mysql'; port = 3306;
+    path = pick(['SELECT * FROM users','SELECT @@version','SHOW DATABASES','SELECT user,password FROM mysql.user','USE information_schema']);
+    category = 'sql_command';
+    text = path;
+  } else { // redis
+    service = 'redis'; port = 6379;
+    const c = pick(['PING','INFO','AUTH hunter2','CONFIG GET dir','SLAVEOF 203.0.113.9 6379','KEYS *']);
+    path = c;
+    category = c === 'PING' || c === 'INFO' ? 'protocol_command' : 'credential_attempt';
+    text = c;
+  }
+  return {
+    ts: tsNow(), ip: demoIp(), port, service, path, category,
+    rate_limited: Math.random() < 0.05, text
+  };
+}
+
+/* ---------- rendering ---------- */
+function addEvent(ev, isReal){
+  const row = {
+    ts: (ev.ts || new Date().toISOString()).replace('T',' ').replace('Z','').slice(11,19) || tsNow(),
+    ip: ev.ip || '0.0.0.0',
+    port: ev.port || (SERVICES.find(s=>s.id===ev.service)||{}).port || 0,
+    service: ev.service || 'http',
+    path: ev.path || ev.command || ev.text || '',
+    category: ev.category || 'unknown',
+    rate_limited: !!ev.rate_limited
+  };
+  counts.total++;
+  counts.ips.add(row.ip);
+  if(row.rate_limited) counts.rl++;
+  if(counts.byService[row.service] !== undefined) counts.byService[row.service]++;
+
+  const now = Date.now();
+  let b = counts.buckets[counts.buckets.length-1];
+  if(!b || now - b.t >= BUCKET_MS){
+    b = {t: now, ssh:0, http:0, mysql:0, redis:0};
+    counts.buckets.push(b);
+    if(counts.buckets.length > BUCKET_KEEP) counts.buckets.shift();
+  }
+  if(b[row.service] !== undefined) b[row.service]++;
+
+  if(feedEl.querySelector('.empty')) feedEl.innerHTML = '';
+  const tr = document.createElement('tr');
+  tr.className = 'fresh';
+  const hot = /credential|sql_injection|command_injection|path_traversal/.test(row.category);
+  tr.innerHTML = `
+    <td style="color:#6f8194">${row.ts}</td>
+    <td>${row.ip}</td>
+    <td style="color:#6f8194">${row.port}</td>
+    <td><span class="svcpill s-${row.service}">${row.service}</span></td>
+    <td><span class="path" title="${row.path}">${row.path}</span>${row.rate_limited?'<span class="rl">rl</span>':''}</td>
+    <td class="cat ${hot?'hot':''}">${row.category}</td>`;
+  feedEl.insertBefore(tr, feedEl.firstChild);
+  while(feedEl.children.length > 200) feedEl.removeChild(feedEl.lastChild);
+
+  $('#st-total').textContent = counts.total.toLocaleString();
+  $('#st-ips').textContent = counts.ips.size;
+  $('#st-rl').textContent = counts.rl;
+  $('#feedCount').textContent = counts.total + ' events';
+  const lastMin = counts.buckets.filter(x=>now - x.t < 60000)
+    .reduce((a,x)=>a+x.ssh+x.http+x.mysql+x.redis,0);
+  $('#st-rate').innerHTML = lastMin.toFixed(1).replace('.0','') + '<span style="font-size:13px;color:#6f8194">/min</span>';
+
+  SERVICES.forEach(s=>{
+    const n = counts.byService[s.id];
+    $('#c-'+s.id).textContent = n;
+    $('#sub-'+s.id).textContent = n === 0 ? 'no hits' : (n === 1 ? '1 connection' : n + ' connections');
+  });
+
+  drawChart();
+  drawSparks();
+}
+
+/* ---------- charts ---------- */
+function drawChart(){
+  const c = $('#chart');
+  const dpr = window.devicePixelRatio || 1;
+  const w = c.clientWidth, h = c.clientHeight;
+  if(c.width !== w*dpr || c.height !== h*dpr){ c.width = w*dpr; c.height = h*dpr; }
+  const g = c.getContext('2d');
+  g.setTransform(dpr,0,0,dpr,0,0);
+  g.clearRect(0,0,w,h);
+
+  const padL = 26, padB = 16, padT = 8;
+  const plotW = w - padL - 6, plotH = h - padB - padT;
+
+  const data = counts.buckets.slice(-BUCKET_KEEP);
+  const max = Math.max(4, ...data.map(b=>b.ssh+b.http+b.mysql+b.redis));
+
+  g.strokeStyle = '#16212c'; g.lineWidth = 1;
+  for(let i=0;i<=4;i++){
+    const y = padT + plotH*i/4;
+    g.beginPath(); g.moveTo(padL,y); g.lineTo(w-6,y); g.stroke();
+    g.fillStyle = '#3f4f5f'; g.font = '9px ui-monospace,monospace';
+    g.fillText(String(Math.round(max*(1-i/4))), 2, y+3);
+  }
+
+  const slot = plotW / BUCKET_KEEP;
+  const bw = Math.max(2, slot - 2);
+  const start = BUCKET_KEEP - data.length;
+  data.forEach((b,i)=>{
+    let y = padT + plotH;
+    ['ssh','http','mysql','redis'].forEach(k=>{
+      const v = b[k]; if(!v) return;
+      const bh = (v/max)*plotH;
+      y -= bh;
+      g.fillStyle = SERVICE_COLOR[k];
+      g.globalAlpha = 0.85;
+      g.fillRect(padL + (start+i)*slot + 1, y, bw, bh);
+      g.globalAlpha = 1;
+    });
+  });
+
+  g.fillStyle = '#3f4f5f'; g.font = '9px ui-monospace,monospace';
+  g.fillText('now', w - 24, h - 4);
+  g.fillText('-3m', padL, h - 4);
+}
+
+function drawSparks(){
+  SERVICES.forEach(s=>{
+    const el = document.getElementById('spark-'+s.id);
+    if(!el) return;
+    const data = counts.buckets.slice(-24).map(b=>b[s.id]||0);
+    const max = Math.max(1, ...data);
+    const pts = data.map((v,i)=>{
+      const x = data.length <= 1 ? 50 : (i/(data.length-1))*100;
+      const y = 24 - (v/max)*22;
+      return x.toFixed(1)+','+y.toFixed(1);
+    }).join(' ');
+    el.innerHTML = `<polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="1.4" opacity="0.85"/>`;
+  });
+}
+
+window.addEventListener('resize', drawChart);
+
+/* ---------- loops ---------- */
+let demoTimer = null;
+function startDemo(){
+  if(demoTimer) clearInterval(demoTimer);
+  const tick = ()=>{
+    if(MODE !== 'demo') return;
+    const burst = Math.random() < 0.12 ? 2 : 1;
+    for(let i=0;i<burst;i++) setTimeout(()=>addEvent(makeEvent(), false), i*260);
+  };
+  demoTimer = setInterval(tick, 1300 + Math.random()*900);
+  // a few at once so the feed and chart are alive immediately
+  for(let i=0;i<7;i++) setTimeout(()=>addEvent(makeEvent(), false), i*180);
+}
+
+detect().then(()=>{ if(MODE !== 'real') startDemo(); });
+setInterval(()=>{ if(MODE === 'demo' && !demoTimer) startDemo(); }, 4000);
+</script>
+</body>
+</html>
