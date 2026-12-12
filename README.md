@@ -13,6 +13,46 @@ Run it only on infrastructure you own or are authorised to operate. A honeypot
 attracts real hostile traffic: keep it on a host with no other role, keep it
 firewalled, and never put credentials or real data near it.
 
+## Web dashboard
+
+The sensor serves its own dashboard. It is the same page that is published at
+<https://abrahymbarmak129-del.github.io/sentinel-honeypot/>, and every row in it
+is a line the sensor wrote to its capture log.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+cp config.example.ini config.ini
+./build/honeypot-cpp --config config.ini
+# dashboard: http://127.0.0.1:8081
+```
+
+The dashboard runs on its own port (`[control] port`, 8081 by default) and reads
+the JSONL logs in the data directory. It never touches the sensor's own ports and
+never executes anything it reads.
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /api/health` | version, listeners, event count |
+| `GET /api/stats` | totals, unique sources, rate limited, per service and category, top sources, top paths, 24 hour timeline |
+| `GET /api/events?limit=&offset=&service=&category=&q=` | the capture log, newest first, filtered |
+| `GET /api/stream` | server-sent events: each new capture line as it is written |
+| `GET /api/config` | the running configuration, with no token values |
+| `POST /api/export` | writes the day's CSV and returns the path |
+
+Set `[control] token` before the dashboard leaves loopback: it shows captured
+credentials. The page asks for the token and keeps it in local storage.
+
+If the sensor is not running the page says so and prints the commands above; it
+never invents traffic. GitHub Pages can serve the page but it cannot run the C++
+sensor, so the published URL is the dashboard UI and the backend is the sensor on
+your machine.
+
+Assets live in `web/`; `docs/` is the same three files, published by GitHub Pages.
+`scripts/sync-docs.sh` copies one to the other.
+
+![the dashboard](docs/preview.png)
+
 ## What it presents
 
 | Port | Service | Behaviour |

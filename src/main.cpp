@@ -9,6 +9,7 @@
 
 #include "common.hpp"
 #include "config.hpp"
+#include "control.hpp"
 #include "enrich.hpp"
 #include "exporter.hpp"
 #include "feed.hpp"
@@ -34,6 +35,8 @@ R"(honeypot-cpp - low interaction sensor
   --export-all       write one CSV per captured day and exit
   --no-uploader      run without the ingest uploader
   --no-feed          run without the daily threat feed
+  --no-dashboard     run without the web dashboard
+  --dashboard-port N port for the dashboard (default from [control] port)
   --help             this text
 
 Nothing received is ever executed. The services answer with fixed banners and
@@ -142,6 +145,8 @@ int main(int argc, char** argv) {
     std::string export_day;
     bool enable_uploader = true;
     bool enable_feed = true;
+    bool enable_dashboard = true;
+    int dashboard_port = 0;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
@@ -162,6 +167,10 @@ int main(int argc, char** argv) {
             enable_uploader = false;
         } else if (arg == "--no-feed") {
             enable_feed = false;
+        } else if (arg == "--no-dashboard") {
+            enable_dashboard = false;
+        } else if (arg == "--dashboard-port" && i + 1 < argc) {
+            dashboard_port = std::atoi(argv[++i]);
         } else {
             std::cerr << "unknown argument: " << arg << "\n\n";
             usage();
@@ -248,6 +257,23 @@ int main(int argc, char** argv) {
     if (listeners.empty()) {
         std::cerr << "honeypot: could not bind any port\n";
         return 1;
+    }
+
+    if (enable_dashboard && cfg.get_bool("control", "enabled", true)) {
+        hp::ControlOptions control;
+        control.host = cfg.get("control", "host", "127.0.0.1");
+        control.port = dashboard_port > 0 ? dashboard_port : cfg.get_int("control", "port", 8081);
+        control.web_dir = cfg.get("control", "web_dir", "");
+        control.token = cfg.get("control", "token", "");
+        control.log_dir = log_dir;
+        control.data_dir = data_dir;
+        control.export_dir = export_dir;
+        control.cfg = cfg;
+        for (const auto& l : listeners) control.listeners.emplace_back(l.second.service, l.second.port);
+        std::string control_err;
+        if (!hp::start_control(control, g_running, control_err)) {
+            std::cerr << "honeypot: dashboard not started: " << control_err << "\n";
+        }
     }
 
     std::signal(SIGINT, on_signal);

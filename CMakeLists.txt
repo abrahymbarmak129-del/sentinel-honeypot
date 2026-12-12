@@ -20,6 +20,7 @@ add_executable(honeypot-cpp
     src/uploader.cpp
     src/feed.cpp
     src/exporter.cpp
+    src/control.cpp
 )
 
 find_package(Threads REQUIRED)
